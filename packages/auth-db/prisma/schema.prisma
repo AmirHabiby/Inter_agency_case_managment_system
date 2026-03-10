@@ -1,0 +1,86 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SYSTEM_ADMIN
+  AGENCY_HEAD
+  STAFF
+}
+
+model Tenant {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @db.VarChar(200)
+  code        String   @db.VarChar(50)
+  description String?  @db.Text
+  config      Json?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+
+  users    User[]
+  sessions Session[]
+
+  @@unique([code], map: "tenants_code_unique")
+  @@index([isActive])
+  @@map("tenants")
+}
+
+model User {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  email    String? @db.VarChar(320)
+  username String? @db.VarChar(100)
+
+  passwordHash String @map("password_hash") @db.Text
+
+  role UserRole @default(AGENCY_HEAD)
+
+  isActive              Boolean   @default(true) @map("is_active")
+  mustChangePassword    Boolean   @default(true) @map("must_change_password")
+  tempPasswordExpiresAt DateTime? @map("temp_password_expires_at") @db.Timestamptz(6)
+
+  lastLogin DateTime? @map("last_login") @db.Timestamptz(6)
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  sessions Session[]
+
+  // Enables composite FK relation from Session (tenantId, userId) -> User(tenantId, id)
+  @@unique([tenantId, id], map: "users_tenant_id_id_unique")
+  // Helps guarantee only one Agency Head per tenant (optional but useful for your MVP)
+  @@index([tenantId, role])
+  @@map("users")
+}
+
+model Session {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  userId   String @map("user_id") @db.Uuid
+
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  ip        String? @db.Inet
+  userAgent String? @map("user_agent") @db.Text
+
+  // Composite relation enforces that the user belongs to the same tenant as the session
+  user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, userId])
+  @@index([revokedAt])
+  @@map("sessions")
+}
